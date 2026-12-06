@@ -39,7 +39,7 @@ module.exports = async (req, res) => {
     return res.status(405).json({ error: "Method not allowed." });
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = (process.env.GEMINI_API_KEY || "").trim();
   if (!apiKey) {
     return res.status(503).json({
       error: "Elinker AI is not configured yet. The website administrator must add the Gemini API key in Vercel."
@@ -47,7 +47,14 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const body = req.body || {};
+    let body = req.body || {};
+    if (typeof body === "string") {
+      try {
+        body = JSON.parse(body);
+      } catch {
+        return res.status(400).json({ error: "Invalid request payload." });
+      }
+    }
     const message = typeof body.message === "string" ? body.message.trim() : "";
     if (!message) return res.status(400).json({ error: "Please type a message." });
     if (message.length > 1200) {
@@ -67,8 +74,14 @@ module.exports = async (req, res) => {
         parts: [{ text: item.content }]
       }));
 
-    const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+    const model = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+
+    // Gemini 3.x models reject custom sampling parameters like `temperature`.
+    const generationConfig = { maxOutputTokens: 1024 };
+    if (!model.startsWith("gemini-3")) {
+      generationConfig.temperature = 0.4;
+    }
 
     const upstream = await fetch(endpoint, {
       method: "POST",
@@ -79,23 +92,22 @@ module.exports = async (req, res) => {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
         contents: [...history, { role: "user", parts: [{ text: message }] }],
-        generationConfig: {
-          temperature: 0.4,
-          maxOutputTokens: 500
-        }
+        generationConfig
       })
     });
 
     const result = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
       const providerMessage = result.error?.message || "";
-      console.error("Gemini API error:", upstream.status, result.error?.status || "unknown");
+      console.error("Gemini API error:", upstream.status, result.error?.status || "unknown", providerMessage);
 
       let userMessage = "Elinker AI could not answer just now. Please try again shortly.";
       if (upstream.status === 429) {
         userMessage = "Elinker AI has reached its current free usage limit. Please wait a little and try again.";
       } else if (upstream.status === 403) {
         userMessage = "Gemini API access is not enabled for this key or project. Please check the Google AI Studio API key and free-tier availability.";
+      } else if (upstream.status === 404) {
+        userMessage = "The configured Gemini model was not found. Please check GEMINI_MODEL in Vercel.";
       } else if (upstream.status === 400 && /API_KEY_INVALID|API key not valid/i.test(providerMessage)) {
         userMessage = "The Gemini API key is invalid. Please check the GEMINI_API_KEY setting in Vercel.";
       }
@@ -105,7 +117,7 @@ module.exports = async (req, res) => {
 
     const reply = (result.candidates || [])
       .flatMap(candidate => candidate.content?.parts || [])
-      .filter(part => typeof part.text === "string")
+      .filter(part => !part.thought && typeof part.text === "string")
       .map(part => part.text)
       .join("\n")
       .trim();
