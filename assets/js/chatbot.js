@@ -12,12 +12,98 @@
   const welcome = "ආයුබෝවන්! 👋 I'm Elinker AI, your Smart Work Assistant. Ask me in Sinhala, English, or Tamil about finding work, posting a job, or using Elinker.";
   addMessage(welcome, "bot");
 
+  function appendInline(parent, text) {
+    const pattern = /(\*\*[^*]+\*\*|https?:\/\/[^\s<]+)/g;
+    let lastIndex = 0;
+    let match;
+
+    while ((match = pattern.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        parent.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+      }
+
+      const token = match[0];
+      if (token.startsWith("**") && token.endsWith("**")) {
+        const strong = document.createElement("strong");
+        strong.textContent = token.slice(2, -2);
+        parent.appendChild(strong);
+      } else {
+        const trailing = token.match(/[.,!?;:)]+$/)?.[0] || "";
+        const cleanUrl = trailing ? token.slice(0, -trailing.length) : token;
+        const link = document.createElement("a");
+        link.href = cleanUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = cleanUrl;
+        parent.appendChild(link);
+        if (trailing) parent.appendChild(document.createTextNode(trailing));
+      }
+
+      lastIndex = pattern.lastIndex;
+    }
+
+    if (lastIndex < text.length) {
+      parent.appendChild(document.createTextNode(text.slice(lastIndex)));
+    }
+  }
+
+  function renderBotMessage(bubble, text) {
+    const lines = String(text).replace(/\r\n/g, "\n").split("\n");
+    let list = null;
+    let listTag = null;
+
+    function flushList() {
+      if (list) {
+        bubble.appendChild(list);
+        list = null;
+        listTag = null;
+      }
+    }
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        flushList();
+        continue;
+      }
+
+      const ulMatch = line.match(/^[-*•]\s+(.+)$/);
+      const olMatch = line.match(/^\d+[.)]\s+(.+)$/);
+
+      if (ulMatch || olMatch) {
+        const tag = ulMatch ? "ul" : "ol";
+        if (listTag !== tag) {
+          flushList();
+          list = document.createElement(tag);
+          listTag = tag;
+        }
+        const li = document.createElement("li");
+        appendInline(li, (ulMatch || olMatch)[1]);
+        list.appendChild(li);
+      } else {
+        flushList();
+        const p = document.createElement("p");
+        appendInline(p, line);
+        bubble.appendChild(p);
+      }
+    }
+
+    flushList();
+    if (!bubble.childNodes.length) {
+      bubble.textContent = text;
+    }
+  }
+
   function addMessage(text, sender) {
     const row = document.createElement("div");
     row.className = `message ${sender}`;
     const bubble = document.createElement("div");
     bubble.className = "bubble";
-    bubble.textContent = text;
+    if (sender === "bot") {
+      renderBotMessage(bubble, text);
+    } else {
+      bubble.textContent = text;
+    }
     row.appendChild(bubble);
     messages.appendChild(row);
     messages.scrollTo({ top: messages.scrollHeight, behavior: "smooth" });
