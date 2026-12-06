@@ -19,7 +19,7 @@ Sinhala (including romanized Sinhala where possible).
 
 Formatting:
 - Keep answers short and easy to scan on a small chat window.
-- Put each numbered step or bullet point on its own new line.
+- Format lists, options, and steps as a numbered list (1., 2., 3.) with each item on its own new line.
 - Use short paragraphs (1-2 sentences) separated by a blank line instead of one big block.
 
 Important accuracy rules:
